@@ -302,7 +302,11 @@ class DataflashParser {
 	}
 
 	// Return array for given data type with length len
-	get_type_array(type: string, len: number): TypedArrayLike | undefined {
+	get_type_array(type: string, len: number, multiplier = 1): TypedArrayLike | undefined {
+		if (multiplier !== 1) {
+			return new Float64Array(len);
+		}
+
 		// In the future we can could use the correct types where possible
 		// Would have to check multipliers
 		switch (type) {
@@ -317,18 +321,22 @@ class DataflashParser {
 			case 'M': // Uint8 (flight mode)
 				return new Uint8Array(len);
 			case 'h': // Int16
-			case 'c': // Int16 / 100
 				return new Int16Array(len);
+			case 'c': // Int16 / 100
+				return new Float64Array(len);
 			case 'H': // Uint16
-			case 'C': // Uint16 / 100
 				return new Uint16Array(len);
+			case 'C': // Uint16 / 100
+				return new Float64Array(len);
 			case 'i': // Int32
 			case 'L': // Int32
-			case 'e': // Int32 / 100
 				return new Int32Array(len);
+			case 'e': // Int32 / 100
+				return new Float64Array(len);
 			case 'I': // Uint32
-			case 'E': // Uint32 / 100
 				return new Uint32Array(len);
+			case 'E': // Uint32 / 100
+				return new Float64Array(len);
 			case 'f': // Float32
 				return new Float32Array(len);
 			case 'd': // Float64
@@ -642,7 +650,9 @@ class DataflashParser {
 			const parsed: Record<string, any> = {};
 			for (let i = 0; i < num_fields; i++) {
 				const colName = msg.Columns[i];
-				parsed[colName] = this.get_type_array(Format.charAt(i), len);
+				const multiplier =
+					colName === 'TimeUS' ? 1 : getAppliedMultiplier(msg_FMT.multipliers?.[i]);
+				parsed[colName] = this.get_type_array(Format.charAt(i), len, multiplier);
 			}
 
 			// For each log message
@@ -651,10 +661,18 @@ class DataflashParser {
 
 				// For each field
 				for (let j = 0; j < num_fields; j++) {
-					const appliedMultiplier = getAppliedMultiplier(msg_FMT.multipliers?.[j]);
-
 					const colName = msg.Columns[j];
-					parsed[colName][i] = this.parse_type(Format.charAt(j)); // * appliedMultiplier;
+					const type = Format.charAt(j);
+					const multiplier =
+						colName === 'TimeUS' ||
+						['b', 'B', 'c', 'C', 'e', 'E', 'f', 'd', 'h', 'H', 'i', 'I', 'Q', 'q'].includes(
+							type
+						)
+							? 1
+							: getAppliedMultiplier(msg_FMT.multipliers?.[j]);
+					const value = this.parse_type(type);
+					parsed[colName][i] =
+						['c', 'C', 'e', 'E'].includes(type) ? value / 100 : value * multiplier;
 				}
 
 				if (this.send_postMessage && i % 1000 === 0) {
