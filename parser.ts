@@ -956,56 +956,15 @@ class DataflashParser {
 		}
 	}
 
+	/**
+	 * The UTC time of boot, TimeUS = 0: the clock every time in the log counts from (BinData's t is
+	 * TimeUS / 1e6). Read from the first GPS sample with a 3D fix, less its TimeUS. Undefined without
+	 * one. This is pymavlink's boot time (timestamp - TimeUS), and the analysis server's.
+	 */
 	extractStartTime(): Date | undefined {
 		if (!('GPS' in this.messageTypes)) {
 			// No GPS time, can't get timestamp
 			return;
-		}
-		// Find the fist log message with timestamp
-		let first_time_offset: number | undefined;
-		for (const msg of this.FMT) {
-			if (msg == null) {
-				// Invalid message type
-				continue;
-			}
-
-			// Look for timestamp
-			const time_index = msg.Columns.indexOf('TimeUS');
-			if (time_index == -1 || msg.Format.charAt(time_index) != 'Q') {
-				// No timestamp, or unexpected format
-				continue;
-			}
-
-			// Offset of timestamp within message
-			const TimeUS_offset = (msg.FormatOffset as number[])[time_index];
-
-			// Helper to record first offset of time stamp
-			const update_first_offset = (new_msg_offset: number): void => {
-				const time_offset = new_msg_offset + TimeUS_offset;
-				if (first_time_offset == null || time_offset < first_time_offset) {
-					first_time_offset = time_offset;
-				}
-			};
-
-			// Offset of message, only check first, assume time never goes backwards
-			if ('InstancesOffsetArray' in msg) {
-				// Multiple instances
-				for (const inst of Object.values(msg.InstancesOffsetArray as Record<string, number[]>)) {
-					if (inst.length > 0) {
-						update_first_offset(inst[0]);
-					}
-				}
-			} else {
-				// Single instance
-				if ((msg.OffsetArray as number[]).length > 0) {
-					update_first_offset((msg.OffsetArray as number[])[0]);
-				}
-			}
-		}
-		let start_time_us: number | undefined;
-		if (first_time_offset != null) {
-			this.offset = first_time_offset;
-			start_time_us = this.parse_type('Q');
 		}
 
 		// Helper to get the first week and ms time from GPS message
@@ -1083,12 +1042,12 @@ class DataflashParser {
 		const ms_per_week = 7 * 24 * 60 * 60 * 1000;
 		const GPS_ms = validTime.weeks * ms_per_week + validTime.ms;
 
-		// Log was started before GPS msg
-		const log_start_offset_ms = (validTime.TimeUS - (start_time_us as number)) * 0.001;
+		// Time since boot of the GPS sample
+		const boot_offset_ms = validTime.TimeUS * 0.001;
 
 		// Convert to unix time
 		const unix_gps_offset_ms = 315964800 * 1000;
-		const unix_ms = unix_gps_offset_ms + GPS_ms - log_start_offset_ms;
+		const unix_ms = unix_gps_offset_ms + GPS_ms - boot_offset_ms;
 		let d = new Date(unix_ms);
 
 		// Get the number of GPS leap seconds
